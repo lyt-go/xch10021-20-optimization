@@ -22,6 +22,16 @@
       </article>
     </div>
 
+    <ComparabilityPanel
+      v-if="meta.key === 'biodiversity_index'"
+      @pick="onPick"
+    />
+    <ComparisonPanel
+      v-if="meta.key === 'assessment_report'"
+      :picked="selection"
+      @generated="reload"
+    />
+
     <p class="status-legend">
       <span v-for="item in statusSummary" :key="item.status" class="legend-item">
         {{ item.status }}：{{ item.count }}
@@ -103,10 +113,15 @@ import {
   moduleMeta,
   runAction as applyAction,
 } from '@/api/backend-service'
+import ComparabilityPanel from '@/components/ComparabilityPanel.vue'
+import ComparisonPanel from '@/components/ComparisonPanel.vue'
+import { comparisonSelection, setSelection } from '@/data/selection'
+import type { ComparisonSelection } from '@/data/selection'
 import type { EntryRow } from '@/data/types'
 
 const props = defineProps<{ moduleKey: string }>()
 const meta = moduleMeta(props.moduleKey)
+const selection = comparisonSelection
 const rows = ref<EntryRow[]>([])
 const total = ref(0)
 const errorMessage = ref('')
@@ -115,6 +130,10 @@ const filterFields = meta.fields.slice(0, 3)
 const showCreate = ref(false)
 const creating = ref(false)
 const createValues = ref<Record<string, string>>({})
+
+function onPick(payload: ComparisonSelection | null) {
+  setSelection(payload)
+}
 const stats = computed(() => [
   { label: meta.metrics[0], value: total.value },
   { label: meta.metrics[1], value: rows.value.filter((row) => row.status === meta.statuses[1]).length },

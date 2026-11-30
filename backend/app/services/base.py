@@ -44,6 +44,31 @@ class BaseModuleService:
     def get_entry(self, entry_id: int) -> dict[str, Any] | None:
         return store.find(self.MODULE, entry_id)
 
+    def update_entry(
+        self, entry_id: int, values: dict[str, Any]
+    ) -> tuple[dict[str, Any] | None, list[str]]:
+        with store.edit(self.MODULE):
+            return self._update_entry(entry_id, values)
+
+    def _update_entry(
+        self, entry_id: int, values: dict[str, Any]
+    ) -> tuple[dict[str, Any] | None, list[str]]:
+        entry = store.find(self.MODULE, entry_id)
+        if entry is None:
+            return None, [f"{self.ENTITY} {entry_id} 不存在或已归档"]
+        unknown = [field for field in values if field not in self.LIST_FIELDS]
+        if unknown:
+            return None, [f"字段不可修改：{'、'.join(unknown)}"]
+        merged = {**entry, **{field: values[field] for field in values}}
+        missing = [
+            field for field in self.REQUIRED_FIELDS
+            if not str(merged.get(field) or "").strip()
+        ]
+        if missing:
+            return None, missing
+        entry.update({field: values[field] for field in values})
+        return entry, []
+
     def create_entry(self, values: dict[str, Any]) -> tuple[dict[str, Any] | None, list[str]]:
         with store.edit(self.MODULE):
             return self._create_entry(values)

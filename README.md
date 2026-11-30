@@ -15,10 +15,13 @@
 │   ├── src/api/              统一请求封装
 │   └── vite.config.ts        dev server 配置（open: false）
 ├── backend/                  FastAPI（Python） 后端
-│   ├── app/routers/resource.py  通用查询/导出/登记/动作接口
+│   ├── app/routers/resource.py  通用查询/导出/登记/更新/动作接口
+│   ├── app/routers/analysis.py  可比短名单、报告对照段落等固定分析接口
 │   ├── app/services/<key>.py    每个模块独立领域逻辑
+│   ├── app/services/comparability.py  评估口径与可比区组判定
 │   ├── app/services/base.py     共享服务骨架
-│   └── app/store.py          内存数据仓库与示例数据
+│   └── app/store.py          SQLite 数据仓库与示例数据
+├── scripts/check_comparability.py  可比性/对照段落端到端检查
 ├── .gitignore
 └── docker-compose.yml
 ```
@@ -59,14 +62,14 @@ npm run dev
 | 赤潮预警 | `red_tide_alert` | 赤潮记录 | 发生海域、优势藻种、藻密度 |
 | 海气观测 | `meteorological_obs` | 气象数据 | 观测站点、风速读数、风向数据 |
 | 海流测量 | `current_measure` | 海流数据 | 测量站点、流速数据、流向数据 |
-| 生物多样性评估 | `biodiversity_index` | 评估记录 | 评估区域、Shannon指数、Simpson指数 |
+| 生物多样性评估 | `biodiversity_index` | 评估记录 | 评估区域、评估年度、调查窗、取样覆盖、统计方法、Shannon指数、Simpson指数 |
 | 污染源排查 | `pollution_source` | 排查记录 | 排查区域、污染类型、疑似来源 |
 | 栖息地制图 | `habitat_map` | 栖息地图层 | 图层名称、覆盖海域、底质类型 |
 | 设备部署 | `equipment_deploy` | 设备记录 | 设备编号、设备类型、部署站点 |
 | 数据校准 | `data_calibration` | 校准记录 | 仪器编号、校准项目、标准值 |
 | 调查航次 | `research_voyage` | 航次档案 | 航次编号、调查海域、起止日期 |
 | 模型模拟 | `model_simulation` | 模拟记录 | 模拟主题、模型类型、输入参数 |
-| 评价报告 | `assessment_report` | 报告档案 | 报告标题、监测周期、评价海域 |
+| 评价报告 | `assessment_report` | 报告档案 | 报告标题、监测周期、评价海域、比较年度、对照状态 |
 | 协作单位 | `cooperation_unit` | 协作档案 | 单位名称、协作内容、协作周期 |
 
 ## 约定
@@ -75,3 +78,31 @@ npm run dev
 - 各模块的校验和状态流转位于对应的服务文件中。
 - 列表接口统一返回 `{ items, total, page, size }`，动作接口统一返回 `{ ok, message }`。
 - 状态流转只允许在 `app/services` 里改，路由层不做业务判断。
+
+## 可比区组与报告对照
+
+生物多样性评估的可比性由 `app/services/comparability.py` 统一判定：
+
+- 评估区名相同不等于可比较，调查窗（按月日）、取样覆盖、统计方法三项口径必须一致。
+- 只有 `已复核` 的评估能进入可比短名单；同名区域的不同口径各自成组，一年最多一条。
+- 同一口径同一年有多条时视为平行方案，不自动合并，需人工裁定。
+- 筛不出结果时，接口在 `missing` 里写明缺哪个年度、哪条记录因哪项口径未入选。
+
+接口：
+
+| 方法与路径 | 用途 |
+| --- | --- |
+| `GET /api/biodiversity_index/comparability?area=&years=` | 可比短名单、未入选记录和缺失说明 |
+| `POST /api/assessment_report/{id}/comparison` | 用圈选的区组生成对照段落，关联审定稿并保存实际比较的年份、指数 |
+| `GET /api/assessment_report/{id}/comparison` | 重新打开报告时核对来源，返回受影响段落与能否提交审定 |
+| `PATCH /api/{module}/{id}` | 更正记录字段；已复核评估改口径后自动退回 `已评估` 重新复核 |
+
+报告服务保存的来源快照包含每条区组的记录号、年度、口径签名与指数；审定稿状态、
+来源口径或指数一旦变化，`对照段落` 会被标记为不可提交，`提交报告` 动作会被拒绝，
+直到重新生成对照段落。
+
+端到端检查：
+
+```bash
+cd backend && WORKBENCH_DB=/tmp/workbench-check.sqlite3 .venv/bin/python -I ../scripts/check_comparability.py
+```
